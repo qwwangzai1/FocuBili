@@ -26,6 +26,42 @@ enum FocuBiliSiriBridge {
   }
 }
 
+/// 快捷指令短语只允许 AppEntity / AppEnum 参数，用可承载任意文本的实体传递搜索词。
+@available(iOS 16.0, *)
+struct FocuBiliQueryEntity: AppEntity {
+  static var typeDisplayRepresentation = TypeDisplayRepresentation(
+    name: "搜索内容"
+  )
+  static var defaultQuery = FocuBiliQueryEntityQuery()
+
+  let id: String
+  let value: String
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(value)")
+  }
+}
+
+/// 把 Siri 识别到的自由文本直接转换为单个搜索词实体。
+@available(iOS 16.0, *)
+struct FocuBiliQueryEntityQuery: EntityStringQuery {
+  typealias Entity = FocuBiliQueryEntity
+
+  func entities(for identifiers: [String]) async throws -> [FocuBiliQueryEntity] {
+    identifiers.map { FocuBiliQueryEntity(id: $0, value: $0) }
+  }
+
+  func entities(matching string: String) async throws -> [FocuBiliQueryEntity] {
+    let value = string.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else { return [] }
+    return [FocuBiliQueryEntity(id: value, value: value)]
+  }
+
+  func suggestedEntities() async throws -> [FocuBiliQueryEntity] {
+    []
+  }
+}
+
 /// 让 Siri / 快捷指令在焦点哔哩中搜索关键词并停留在搜索结果。
 @available(iOS 16.0, *)
 struct FocuBiliSearchIntent: AppIntent {
@@ -34,16 +70,12 @@ struct FocuBiliSearchIntent: AppIntent {
   static var openAppWhenRun: Bool = true
 
   @Parameter(title: "关键词")
-  var query: String
+  var query: FocuBiliQueryEntity
 
   init() {}
 
-  init(query: String) {
-    self.query = query
-  }
-
   func perform() async throws -> some IntentResult {
-    FocuBiliSiriBridge.enqueue(action: "search", query: query)
+    FocuBiliSiriBridge.enqueue(action: "search", query: query.value)
     return .result()
   }
 }
@@ -56,16 +88,12 @@ struct FocuBiliPlayIntent: AppIntent {
   static var openAppWhenRun: Bool = true
 
   @Parameter(title: "视频或歌曲")
-  var query: String
+  var query: FocuBiliQueryEntity
 
   init() {}
 
-  init(query: String) {
-    self.query = query
-  }
-
   func perform() async throws -> some IntentResult {
-    FocuBiliSiriBridge.enqueue(action: "play", query: query)
+    FocuBiliSiriBridge.enqueue(action: "play", query: query.value)
     return .result()
   }
 }
