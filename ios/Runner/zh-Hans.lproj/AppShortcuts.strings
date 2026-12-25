@@ -1,0 +1,13 @@
+/* 焦点哔哩 Siri 与快捷指令短语（简体中文）。 */
+"Search videos with ${applicationName}" = "用${applicationName}搜索视频";
+"Search with ${applicationName}" = "用${applicationName}搜索";
+"Search in ${applicationName}" = "在${applicationName}搜索";
+"Search for videos in ${applicationName}" = "在${applicationName}搜索视频";
+
+"Play a video with ${applicationName}" = "用${applicationName}播放视频";
+"Play a song with ${applicationName}" = "用${applicationName}播放歌曲";
+"Play music with ${applicationName}" = "用${applicationName}播放音乐";
+"Play a song in ${applicationName}" = "在${applicationName}播放歌曲";
+"Search and play a song with ${applicationName}" = "用${applicationName}搜首歌播放";
+"Search and play with ${applicationName}" = "用${applicationName}搜歌播放";
+"Play with ${applicationName}" = "用${applicationName}播放";

@@ -68,7 +68,7 @@
 	</array>
 	<key>CFBundleLocalizations</key>
 	<array>
-		<string>zh_CN</string>
+		<string>zh-Hans</string>
 		<string>en</string>
 	</array>
 	<key>UIBackgroundModes</key>
