@@ -1,0 +1,47 @@
+name: iOS unsigned package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-clean-search-siri]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - name: Select Xcode 26 for iOS build
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          cache: true
+      - run: flutter pub get
+      - name: Build unsigned iOS release IPA
+        run: |
+          dart tool/write_build_metadata.dart
+          flutter build ios --release --no-codesign
+          mkdir -p build/ios-package/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios-package/Payload/
+          cd build/ios-package
+          ditto -c -k --sequesterRsrc --keepParent Payload FocuBili-clean-search-siri-unsigned.ipa
+          rm -rf Payload
+          printf '%s\n' 'FocusBili iPhone build: clean search landing page and Siri search/play shortcuts.' 'Unsigned developer build. Sign with Sideloadly or Xcode using your own Apple ID before installing.' > INSTALL.txt
+          shasum -a 256 FocuBili-clean-search-siri-unsigned.ipa > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: focubili-ios-clean-search-siri
+          path: |
+            build/ios-package/FocuBili-clean-search-siri-unsigned.ipa
+            build/ios-package/SHA256SUMS.txt
+            build/ios-package/INSTALL.txt
+          if-no-files-found: error
+          retention-days: 30

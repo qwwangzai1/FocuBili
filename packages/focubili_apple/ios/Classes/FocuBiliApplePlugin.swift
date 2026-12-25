@@ -20,6 +20,8 @@ public class FocuBiliApplePlugin: NSObject, FlutterPlugin, UNUserNotificationCen
     private var subscriptionWorkerToken: String?
     private var subscriptionWorkerFocusEpoch: Int?
     private var isSubscriptionWorker = false
+    private var siriChannel: FlutterMethodChannel?
+    private var deepLinkChannel: FlutterMethodChannel?
     #else
     private let subscriptionScheduler = FocuBiliDesktopSubscriptionScheduler()
     #endif
@@ -74,6 +76,29 @@ public class FocuBiliApplePlugin: NSObject, FlutterPlugin, UNUserNotificationCen
             } else { result(FlutterMethodNotImplemented) }
         }
         instance.channels.append(deep)
+        #if os(iOS)
+        instance.deepLinkChannel = deep
+        let siri = FlutterMethodChannel(name: "focubili/siri", binaryMessenger: messenger)
+        siri.setMethodCallHandler { call, result in
+            switch call.method {
+            case "getPendingRequest":
+                result(instance.takePendingSiriRequest(clear: true))
+            case "clearPendingRequest":
+                if let requestId = call.arguments as? String {
+                    instance.clearPendingSiriRequest(id: requestId)
+                }
+                result(nil)
+            default:
+                result(FlutterMethodNotImplemented)
+            }
+        }
+        instance.siriChannel = siri
+        instance.channels.append(siri)
+        NotificationCenter.default.addObserver(forName: Notification.Name("focubili.siri.request"), object: nil, queue: .main) { [weak instance] _ in
+            guard let instance = instance, let payload = instance.takePendingSiriRequest(clear: false) else { return }
+            instance.siriChannel?.invokeMethod("onSiriRequest", arguments: payload)
+        }
+        #endif
         instance.monitor.pathUpdateHandler = { [weak instance] path in
             let value = path.status != .satisfied ? "offline" : path.usesInterfaceType(.wifi) ? "wifi" : path.usesInterfaceType(.cellular) ? "mobile" : path.usesInterfaceType(.wiredEthernet) ? "ethernet" : "other"
             DispatchQueue.main.async { instance?.networkType = value }
@@ -405,10 +430,40 @@ public class FocuBiliApplePlugin: NSObject, FlutterPlugin, UNUserNotificationCen
     }
 
     #if os(iOS)
+    private func takePendingSiriRequest(clear: Bool) -> [String: String]? {
+        let defaults = UserDefaults.standard
+        guard
+            let action = defaults.string(forKey: "focubili.siri.pending.action"),
+            let query = defaults.string(forKey: "focubili.siri.pending.query"),
+            !query.isEmpty
+        else { return nil }
+        let storedId = defaults.string(forKey: "focubili.siri.pending.id") ?? ""
+        let requestId = storedId.isEmpty ? UUID().uuidString : storedId
+        let payload = ["id": requestId, "action": action, "query": query]
+        if clear {
+            if storedId.isEmpty {
+                defaults.removeObject(forKey: "focubili.siri.pending.action")
+                defaults.removeObject(forKey: "focubili.siri.pending.query")
+                defaults.removeObject(forKey: "focubili.siri.pending.id")
+            } else {
+                clearPendingSiriRequest(id: requestId)
+            }
+        }
+        return payload
+    }
+
+    private func clearPendingSiriRequest(id: String) {
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: "focubili.siri.pending.id") == id else { return }
+        defaults.removeObject(forKey: "focubili.siri.pending.action")
+        defaults.removeObject(forKey: "focubili.siri.pending.query")
+        defaults.removeObject(forKey: "focubili.siri.pending.id")
+    }
+
     public func application(_ application: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         guard url.scheme == "focubili" else { return false }
         initialLink = url.absoluteString
-        channels.last?.invokeMethod("onDeepLink", arguments: url.absoluteString)
+        deepLinkChannel?.invokeMethod("onDeepLink", arguments: url.absoluteString)
         return true
     }
     #endif

@@ -57,6 +57,33 @@ class _SearchCategory {
 
 typedef _FilterSelection = ({VideoSearchFilter filter, Set<int> categories});
 
+/// 允许主框架和 Siri 等外部入口驱动搜索页执行搜索或直接播放首条结果。
+class SearchPageController {
+  _SearchPageState? _state;
+
+  /// 在搜索页提交关键词并等待结果返回；页面尚未挂载时返回 false。
+  Future<bool> search(String query) async {
+    final _SearchPageState? state = _state;
+    return state == null ? false : state.searchFromExternal(query);
+  }
+
+  /// 搜索关键词并打开第一条可见视频结果；页面尚未挂载时返回 false。
+  Future<bool> playFirst(String query) async {
+    final _SearchPageState? state = _state;
+    return state == null ? false : state.playFirstFromExternal(query);
+  }
+
+  void _attach(_SearchPageState state) {
+    _state = state;
+  }
+
+  void _detach(_SearchPageState state) {
+    if (identical(_state, state)) {
+      _state = null;
+    }
+  }
+}
+
 /// 搜索页支持关键词候选、筛选、分页、BV 直达和主动选择的视频结果。
 class SearchPage extends StatefulWidget {
   /// 创建搜索页面；测试可以替换网络服务和本机学习清单服务。
@@ -66,6 +93,8 @@ class SearchPage extends StatefulWidget {
     this.userSearchService,
     this.learningListService,
     this.onBackRequested,
+    this.onProfileRequested,
+    this.controller,
   });
 
   final BilibiliService? service;
@@ -74,6 +103,12 @@ class SearchPage extends StatefulWidget {
 
   /// 可选的首页返回回调；独立打开搜索页时保持原有无返回按钮的布局。
   final VoidCallback? onBackRequested;
+
+  /// iOS 精简首页模式下由搜索栏右上角进入“我的”页面。
+  final VoidCallback? onProfileRequested;
+
+  /// 可选的外部驱动控制器，供主框架中 Siri 快捷指令触发搜索或播放。
+  final SearchPageController? controller;
 
   /// 创建搜索页状态，保存输入、分页、筛选、候选词和结果列表。
   @override
@@ -165,6 +200,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    widget.controller?._attach(this);
     _service = widget.service ?? BilibiliVideoInfoService();
     _learningListService = widget.learningListService ?? LearningListService();
     _batchActions = VideoBatchActions(
@@ -186,9 +222,19 @@ class _SearchPageState extends State<SearchPage> {
     unawaited(_loadLearningListMembership());
   }
 
+  @override
+  void didUpdateWidget(covariant SearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?._detach(this);
+      widget.controller?._attach(this);
+    }
+  }
+
   /// 释放输入、焦点、滚动和候选词计时器，避免页面销毁后继续请求。
   @override
   void dispose() {
+    widget.controller?._detach(this);
     CacheLifecycle.account.removeListener(_accountChanged);
     ContentBlocklistService.changes.removeListener(_reloadBlocklist);
     _requestGeneration++;
@@ -388,8 +434,51 @@ class _SearchPageState extends State<SearchPage> {
         : '全部',
   );
 
-  /// Record the committed input and invalidate old results before awaiting
-  /// local storage. Tab changes can safely reuse it even in a cold start.
+  /// 由 Siri 等外部入口触发搜索：切回视频模式并提交关键词。
+  Future<bool> searchFromExternal(String rawQuery) async {
+    final String query = rawQuery.trim();
+    if (query.isEmpty || !mounted) return false;
+    _prepareExternalQuery(query);
+    await _submitSearch(query: query);
+    return mounted && _errorMessage == null && !_loading && _hasSubmitted;
+  }
+
+  /// 由 Siri 播放指令触发：搜索并打开第一条可见视频结果。
+  Future<bool> playFirstFromExternal(String rawQuery) async {
+    final String query = rawQuery.trim();
+    if (query.isEmpty || !mounted) return false;
+    _prepareExternalQuery(query);
+    await _submitSearch(query: query);
+    if (!mounted || _errorMessage != null || _loading) return false;
+    final VideoPreview? direct = _directResult;
+    if (direct != null) {
+      if (!_blocklist.includesPreview(direct)) {
+        _showTransientMessage('这条视频命中黑名单规则，未打开。');
+        return false;
+      }
+      _openVideo(direct);
+      return true;
+    }
+    final List<VideoSearchResult> results = _visibleSearchResults;
+    if (results.isEmpty) return false;
+    await _openSearchResult(results.first);
+    return mounted;
+  }
+
+  /// 清空旧模式和输入状态，让外部请求只按视频关键词搜索结果展示。
+  void _prepareExternalQuery(String query) {
+    _suggestionDebounce?.cancel();
+    if (_searchMode != _SearchMode.videos) {
+      setState(() {
+        _searchMode = _SearchMode.videos;
+        _userResults = const <UserSearchResult>[];
+      });
+    }
+    _controller.text = query;
+    _controller.selection = TextSelection.collapsed(offset: query.length);
+  }
+
+  /// 记录提交的输入并在等待本机存储前让旧结果失效，切换标签时也能安全复用。
   Future<void> _submitSearch({String? query, bool recordHistory = true}) async {
     final generation = ++_requestGeneration;
     final mode = _searchMode;
@@ -1875,6 +1964,14 @@ class _SearchPageState extends State<SearchPage> {
                 : const Icon(Icons.search_rounded),
             tooltip: '搜索',
           ),
+          if (widget.onProfileRequested != null)
+            IconButton(
+              key: const Key('search-profile-button'),
+              // iOS 精简首页模式下由搜索栏进入“我的”页面。
+              onPressed: widget.onProfileRequested,
+              icon: const Icon(Icons.person_outline_rounded),
+              tooltip: '我的',
+            ),
         ],
       ),
     );

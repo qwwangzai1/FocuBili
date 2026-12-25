@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/layout/adaptive_layout.dart';
 import '../../core/router/app_router.dart';
+import '../../platform/app_platform.dart';
+import '../../services/siri_shortcut_service.dart';
 import '../../services/subscription_service.dart';
 import '../home/home_page.dart';
 import '../profile/profile_page.dart';
@@ -12,9 +14,24 @@ import '../subscriptions/subscription_updates_page.dart';
 
 /// 应用主框架，负责首页、搜索和“我的”三个一级页面的切换。
 class MainShell extends StatefulWidget {
-  const MainShell({super.key, this.subscriptionService});
+  const MainShell({
+    super.key,
+    this.subscriptionService,
+    this.iosCleanHome,
+    this.searchController,
+    this.siriShortcutService,
+  });
 
   final SubscriptionService? subscriptionService;
+
+  /// 覆盖 iOS 精简首页判定，便于在非 iOS 测试宿主验证该布局。
+  final bool? iosCleanHome;
+
+  /// 可注入的搜索页控制器，让 Siri 快捷指令可以驱动搜索和播放。
+  final SearchPageController? searchController;
+
+  /// 可注入的 Siri 快捷指令服务，测试不会访问真实平台通道。
+  final SiriShortcutService? siriShortcutService;
 
   /// 创建主框架的可变状态，用于保存当前一级页面位置。
   @override
@@ -23,16 +40,30 @@ class MainShell extends StatefulWidget {
 
 /// 保存主框架页面状态，并负责不经过中间页的水平过渡动画。
 class _MainShellState extends State<MainShell>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _navigationController;
   final _homePageKey = GlobalKey();
   late final SubscriptionService _subscriptions =
       widget.subscriptionService ?? SubscriptionService.instance;
+  late final bool _iosCleanHome =
+      widget.iosCleanHome ?? AppPlatformDetector.current == AppPlatform.ios;
+  late final SearchPageController _searchController =
+      widget.searchController ?? SearchPageController();
+  late final SiriShortcutService _siriShortcutService =
+      widget.siriShortcutService ?? SiriShortcutService();
+  late final bool _ownsSiriShortcutService = widget.siriShortcutService == null;
   static const _subscriptionDestinationIndex = 3;
   int _currentIndex = 0;
   int? _transitionFrom;
   int? _transitionTo;
   int _homeRefreshGeneration = 0;
+  bool _siriRequestRunning = false;
+  SiriShortcutRequest? _queuedSiriRequest;
+
+  /// iOS 精简首页只保留搜索与“我的”两个一级页面。
+  int get _searchPageIndex => _iosCleanHome ? 0 : 1;
+  int get _profilePageIndex => _iosCleanHome ? 1 : 2;
+  int get _lastPageIndex => _iosCleanHome ? 1 : 2;
 
   /// 初始化一级页面过渡控制器，并在动画完成后提交目标页面索引。
   @override
@@ -42,12 +73,23 @@ class _MainShellState extends State<MainShell>
       vsync: this,
       duration: const Duration(milliseconds: 360),
     )..addStatusListener(_handleNavigationStatus);
+    WidgetsBinding.instance.addObserver(this);
+    _siriShortcutService.setHandler(_handleSiriShortcutRequest);
+    unawaited(_siriShortcutService.takePendingRequest());
+  }
+
+  /// 回到前台时再读取一次 Siri 暂存请求，覆盖冷启动阶段的竞态。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_siriShortcutService.takePendingRequest());
+    }
   }
 
   /// 切换到指定一级页面；只让当前页和目标页参与直接滑入动画。
   void _selectPage(int index) {
     if (index < 0 ||
-        index > 2 ||
+        index > _lastPageIndex ||
         index == _currentIndex ||
         _transitionTo != null) {
       return;
@@ -60,7 +102,7 @@ class _MainShellState extends State<MainShell>
         _currentIndex = index;
         _transitionFrom = null;
         _transitionTo = null;
-        if (index == 0) {
+        if (!_iosCleanHome && index == 0) {
           _homeRefreshGeneration += 1;
         }
       });
@@ -69,7 +111,7 @@ class _MainShellState extends State<MainShell>
     setState(() {
       _transitionFrom = _currentIndex;
       _transitionTo = index;
-      if (index == 0) {
+      if (!_iosCleanHome && index == 0) {
         _homeRefreshGeneration += 1;
       }
     });
@@ -94,7 +136,7 @@ class _MainShellState extends State<MainShell>
 
   /// 从首页的搜索入口直接切换到搜索页面。
   void _openSearch() {
-    _selectPage(1);
+    _selectPage(_searchPageIndex);
   }
 
   /// 从“我的”页返回首页，并触发首页重新读取学习清单和账号头像。
@@ -104,7 +146,52 @@ class _MainShellState extends State<MainShell>
 
   /// 从首页右上角的账号入口打开“我的”页。
   void _openProfile() {
-    _selectPage(2);
+    _selectPage(_profilePageIndex);
+  }
+
+  /// 处理 Siri 快捷指令请求；同一时间只执行一条，其余排队等待。
+  void _handleSiriShortcutRequest(SiriShortcutRequest request) {
+    if (_siriRequestRunning) {
+      _queuedSiriRequest = request;
+      return;
+    }
+    unawaited(_runSiriShortcutRequest(request));
+  }
+
+  /// 切回搜索页，并按 Siri 请求执行搜索或直接播放首条结果。
+  Future<void> _runSiriShortcutRequest(SiriShortcutRequest request) async {
+    _siriRequestRunning = true;
+    try {
+      if (!mounted) return;
+      final NavigatorState? navigator = Navigator.maybeOf(context);
+      if (navigator != null && navigator.canPop()) {
+        navigator.popUntil((Route<dynamic> route) => route.isFirst);
+      }
+      if (_currentIndex != _searchPageIndex && _transitionTo == null) {
+        _selectPage(_searchPageIndex);
+      }
+      // 等待当前帧完成挂载，让新建的搜索页控制器完成绑定。
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final bool ok = request.action == SiriShortcutAction.play
+          ? await _searchController.playFirst(request.query)
+          : await _searchController.search(request.query);
+      if (!ok && mounted) {
+        final String message = request.action == SiriShortcutAction.play
+            ? '没有找到可以播放的视频，请换个说法试试。'
+            : '搜索没有成功，请检查网络后重试。';
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(message)));
+      }
+    } finally {
+      _siriRequestRunning = false;
+      final SiriShortcutRequest? queued = _queuedSiriRequest;
+      _queuedSiriRequest = null;
+      if (queued != null && mounted) {
+        _handleSiriShortcutRequest(queued);
+      }
+    }
   }
 
   /// 处理 Android 系统返回：搜索页和“我的”页先回首页，首页再交给系统退出。
@@ -115,11 +202,20 @@ class _MainShellState extends State<MainShell>
     _openHome();
   }
 
-  /// 创建需要挂载到主框架的三个一级页面，并保持它们的顺序稳定。
+  /// 创建需要挂载到主框架的一级页面，并保持它们的顺序稳定。
   List<Widget> _buildPages({
     required bool workspace,
     required bool homeWorkspace,
   }) {
+    if (_iosCleanHome) {
+      return <Widget>[
+        SearchPage(
+          controller: _searchController,
+          onProfileRequested: () => _selectPage(_profilePageIndex),
+        ),
+        ProfilePage(onBackRequested: workspace ? null : _openSearch),
+      ];
+    }
     return <Widget>[
       HomePage(
         key: _homePageKey,
@@ -129,7 +225,10 @@ class _MainShellState extends State<MainShell>
         refreshGeneration: _homeRefreshGeneration,
         subscriptionService: _subscriptions,
       ),
-      SearchPage(onBackRequested: workspace ? null : _openHome),
+      SearchPage(
+        controller: _searchController,
+        onBackRequested: workspace ? null : _openHome,
+      ),
       ProfilePage(onBackRequested: workspace ? null : _openHome),
     ];
   }
@@ -150,16 +249,19 @@ class _MainShellState extends State<MainShell>
       labelType: extended
           ? NavigationRailLabelType.none
           : NavigationRailLabelType.all,
-      leading: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: _buildWorkspaceLogo(showAbout: showAbout),
-      ),
+      leading: _iosCleanHome
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildWorkspaceLogo(showAbout: showAbout),
+            ),
       destinations: <NavigationRailDestination>[
-        const NavigationRailDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded),
-          label: Text('首页'),
-        ),
+        if (!_iosCleanHome)
+          const NavigationRailDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: Text('首页'),
+          ),
         const NavigationRailDestination(
           icon: Icon(Icons.search_rounded),
           selectedIcon: Icon(Icons.manage_search_rounded),
@@ -170,11 +272,12 @@ class _MainShellState extends State<MainShell>
           selectedIcon: Icon(Icons.person_rounded),
           label: Text('我的'),
         ),
-        if (showSubscription) _buildWorkspaceSubscriptionDestination(),
+        if (!_iosCleanHome && showSubscription)
+          _buildWorkspaceSubscriptionDestination(),
       ],
-      scrollable: showSubscription,
+      scrollable: !_iosCleanHome && showSubscription,
       onDestinationSelected: (index) {
-        if (index == _subscriptionDestinationIndex) {
+        if (!_iosCleanHome && index == _subscriptionDestinationIndex) {
           Navigator.of(context).push<void>(
             MaterialPageRoute(
               builder: (_) => SubscriptionUpdatesPage(service: _subscriptions),
@@ -349,8 +452,10 @@ class _MainShellState extends State<MainShell>
                         return _buildWorkspaceNavigation(
                           windowSize,
                           showSubscription:
-                              showHomeActions && _subscriptions.enabled,
-                          showAbout: showHomeActions,
+                              !_iosCleanHome &&
+                              showHomeActions &&
+                              _subscriptions.enabled,
+                          showAbout: !_iosCleanHome && showHomeActions,
                         );
                       },
                     ),
@@ -367,9 +472,13 @@ class _MainShellState extends State<MainShell>
     );
   }
 
-  /// 释放页面动画控制器，避免主框架离开后继续持有动画资源。
+  /// 释放页面动画控制器与平台监听，避免主框架离开后继续持有资源。
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_ownsSiriShortcutService) {
+      _siriShortcutService.dispose();
+    }
     _navigationController
       ..removeStatusListener(_handleNavigationStatus)
       ..dispose();
