@@ -54,11 +54,14 @@ abstract final class AppRouter {
             ? arguments
             : arguments is PlayerLaunchRequest
             ? arguments.video
+            : arguments is ListeningLaunchRequest
+            ? arguments.video
             : VideoPreview.placeholder();
         return MaterialPageRoute<void>(
           // 播放页构建函数把选中的视频信息交给原生播放器占位页。
           builder: (BuildContext context) => PlayerPage(
             video: video,
+            initialAudioOnly: arguments is ListeningLaunchRequest,
             playbackQueue: arguments is PlayerLaunchRequest
                 ? arguments.queue
                 : null,

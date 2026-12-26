@@ -4,7 +4,7 @@ import UIKit
 import focubili_apple
 
 /// 在 Runner 的 App Intents 与 focubili_apple 插件之间传递 Siri 请求。
-/// 标准 UserDefaults 与通知在同一进程内共享，不依赖 App Group 或付费账号权限。
+/// 标准 UserDefaults 与通知在同一进程内共享，快捷指令与媒体扩展交接后共用这一入口。
 enum FocuBiliSiriBridge {
   static let notificationName = Notification.Name("focubili.siri.request")
   static let actionKey = "focubili.siri.pending.action"
@@ -54,7 +54,7 @@ struct FocuBiliSearchIntent: AppIntent {
 @available(iOS 16.0, *)
 struct FocuBiliPlayIntent: AppIntent {
   static var title: LocalizedStringResource = "播放视频"
-  static var description = IntentDescription("搜索并在焦点哔哩中直接播放第一条视频结果。")
+  static var description = IntentDescription("搜索并以听视频模式播放第一条视频结果。")
   static var openAppWhenRun: Bool = true
 
   /// 短语不包含参数，由 Siri 在唤起后询问歌曲或视频名称。

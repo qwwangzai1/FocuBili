@@ -31,6 +31,7 @@ class HomePage extends StatefulWidget {
     this.subscriptionService,
     this.refreshGeneration = 0,
     this.workspace,
+    this.searchOnly = false,
   });
 
   final VoidCallback onSearchRequested;
@@ -40,6 +41,7 @@ class HomePage extends StatefulWidget {
   final BilibiliAuthService? authService;
   final int refreshGeneration;
   final bool? workspace;
+  final bool searchOnly;
 
   /// 首页卡片布局存储，与学习清单和计时业务分开维护。
   final DashboardLayoutService? layoutService;
@@ -70,7 +72,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _videoService = widget.videoService ?? BilibiliVideoInfoService();
     _authService = widget.authService ?? BilibiliAuthService();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_reloadContinueLearning());
+    if (!widget.searchOnly) unawaited(_reloadContinueLearning());
     unawaited(_reloadHomeSession());
   }
 
@@ -79,7 +81,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void didUpdateWidget(covariant HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.refreshGeneration != widget.refreshGeneration) {
-      unawaited(_reloadContinueLearning());
+      if (!widget.searchOnly) unawaited(_reloadContinueLearning());
       unawaited(_reloadHomeSession());
     }
   }
@@ -88,7 +90,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(_reloadContinueLearning());
+      if (!widget.searchOnly) unawaited(_reloadContinueLearning());
       unawaited(_reloadHomeSession());
     }
   }
@@ -321,6 +323,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         controller: FocusTimerScope.of(context),
         layoutService: widget.layoutService,
         workspace: widget.workspace,
+        searchOnly: widget.searchOnly,
         subscriptionService: widget.subscriptionService,
         onOpenVideo: widget.onSearchRequested,
         onOpenProfile: widget.onProfileRequested,

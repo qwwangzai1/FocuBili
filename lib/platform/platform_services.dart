@@ -34,12 +34,13 @@ class PlatformServices {
   AppPlatform get platform => capabilities.platform;
 
   /// 创建 Android Media3、Windows media_kit 或明确不可用的播放服务。
-  PlaybackService createPlaybackService() {
+  PlaybackService createPlaybackService({bool initialAudioOnly = false}) {
     return switch (capabilities.playbackBackend) {
       PlaybackBackendKind.androidMedia3 => NativePlaybackService(
         appPlatform: platform,
       ),
       PlaybackBackendKind.mediaKit => WindowsPlaybackService(
+        initialAudioOnly: initialAudioOnly,
         appPlatform: platform,
       ),
       PlaybackBackendKind.unavailable => const _UnavailablePlaybackService(),

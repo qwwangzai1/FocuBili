@@ -43,6 +43,7 @@ class WindowsPlaybackService
         LocalTrackPlaybackService {
   /// 创建 Windows 播放服务并立即订阅底层播放器状态；测试可注入播放源服务。
   WindowsPlaybackService({
+    bool initialAudioOnly = false,
     BilibiliDesktopPlaybackSourceService? sourceService,
     BilibiliVideoShotService? videoShotService,
     Player? player,
@@ -50,7 +51,8 @@ class WindowsPlaybackService
     Future<String> Function()? bufferStateReader,
     this.courseCacheGuard,
     AppPlatform? appPlatform,
-  }) : _appPlatform = appPlatform ?? AppPlatformDetector.current,
+  }) : _audioOnly = initialAudioOnly,
+       _appPlatform = appPlatform ?? AppPlatformDetector.current,
        _sourceService = sourceService ?? BilibiliDesktopPlaybackSourceService(),
        _videoShotService = videoShotService ?? BilibiliVideoShotService.shared,
        _progressStore = progressStore ?? const WindowsPlaybackProgressStore(),
@@ -110,7 +112,7 @@ class WindowsPlaybackService
   VideoPreview? _currentVideo;
   VideoPart? _currentPart;
   bool _localSource = false;
-  bool _audioOnly = false;
+  bool _audioOnly;
   String? _localVideoPath;
   String? _localAudioPath;
   Timer? _sleepTimer;
@@ -1204,6 +1206,9 @@ class WindowsPlaybackService
       _currentMediaAttemptIndex = 0;
       _mediaAttempts = WindowsDashMediaPlan.build(sources);
       if (_audioOnly) {
+        if (sources.audioUrls.isEmpty) {
+          throw const DesktopPlaybackSourceException('当前视频没有可用的独立音轨。');
+        }
         _mediaAttempts = [
           for (final url in sources.audioUrls)
             WindowsDashMediaAttempt(

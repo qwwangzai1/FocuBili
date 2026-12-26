@@ -12,6 +12,7 @@ import '../../core/layout/adaptive_two_column_list.dart';
 import '../../core/layout/app_scroll_behavior.dart';
 import '../../core/router/app_router.dart';
 import '../../core/widgets/drag_selection_region.dart';
+import '../../models/playback_queue.dart';
 import '../../models/user_search.dart';
 import '../../models/learning_list_entry.dart';
 import '../../models/video_preview.dart';
@@ -60,6 +61,9 @@ typedef _FilterSelection = ({VideoSearchFilter filter, Set<int> categories});
 /// 允许主框架和 Siri 等外部入口驱动搜索页执行搜索或直接播放首条结果。
 class SearchPageController {
   _SearchPageState? _state;
+
+  /// 从首页搜索框进入时直接调起键盘，语音搜索不抢焦点。
+  void focusInput() => _state?._searchFocusNode.requestFocus();
 
   /// 在搜索页提交关键词并等待结果返回；页面尚未挂载时返回 false。
   Future<bool> search(String query) async {
@@ -448,21 +452,27 @@ class _SearchPageState extends State<SearchPage> {
     final String query = rawQuery.trim();
     if (query.isEmpty || !mounted) return false;
     _prepareExternalQuery(query);
-    await _submitSearch(query: query);
-    if (!mounted || _errorMessage != null || _loading) return false;
+    final search = _submitSearch(query: query);
+    final generation = _requestGeneration;
+    await search;
+    if (!mounted ||
+        generation != _requestGeneration ||
+        _errorMessage != null ||
+        _loading) {
+      return false;
+    }
     final VideoPreview? direct = _directResult;
     if (direct != null) {
       if (!_blocklist.includesPreview(direct)) {
         _showTransientMessage('这条视频命中黑名单规则，未打开。');
         return false;
       }
-      _openVideo(direct);
+      _openVideo(direct, listen: true);
       return true;
     }
     final List<VideoSearchResult> results = _visibleSearchResults;
     if (results.isEmpty) return false;
-    await _openSearchResult(results.first);
-    return mounted;
+    return _openSearchResult(results.first, listen: true);
   }
 
   /// 清空旧模式和输入状态，让外部请求只按视频关键词搜索结果展示。
@@ -866,8 +876,11 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   /// 把查询到的完整视频作为参数打开原生播放器页面。
-  void _openVideo(VideoPreview video) {
-    Navigator.of(context).pushNamed(AppRoutes.player, arguments: video);
+  void _openVideo(VideoPreview video, {bool listen = false}) {
+    Navigator.of(context).pushNamed(
+      AppRoutes.player,
+      arguments: listen ? ListeningLaunchRequest(video) : video,
+    );
   }
 
   /// Lookup tags only when the user explicitly requests this video, if it
@@ -907,12 +920,13 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   /// 点击关键词结果后查询完整分P信息，再把可播放视频交给播放器页面。
-  Future<void> _openSearchResult(
+  Future<bool> _openSearchResult(
     VideoSearchResult result, {
     VideoPreview? direct,
+    bool listen = false,
   }) async {
     if (_openingBvid != null || _addingBvid != null) {
-      return;
+      return false;
     }
     final generation = _requestGeneration;
     setState(() => _openingBvid = result.bvid);
@@ -932,7 +946,7 @@ class _SearchPageState extends State<SearchPage> {
             result.tags.isNotEmpty ||
             (_knownSearchTags[result.bvid]?.isNotEmpty ?? false),
       );
-      if (!isCurrent()) return;
+      if (!isCurrent()) return false;
       setState(() {
         _openingBvid = null;
         if (direct != null && _directResult?.bvid == direct.bvid) {
@@ -949,14 +963,16 @@ class _SearchPageState extends State<SearchPage> {
       if (!_blocklist.includesPreview(video) || !_blocklistIncludes(result)) {
         _showTransientMessage('这条视频命中黑名单规则，未打开。');
         _scheduleFilteredPage();
-        return;
+        return false;
       }
-      _openVideo(video);
+      _openVideo(video, listen: listen);
+      return true;
     } on BilibiliLookupException catch (error) {
       if (isCurrent()) _showSearchResultError(error.message);
     } catch (_) {
       if (isCurrent()) _showSearchResultError('无法打开这条搜索结果，请检查网络后重试。');
     }
+    return false;
   }
 
   /// 保留当前列表并用三秒系统提示展示单条结果的详情查询错误。

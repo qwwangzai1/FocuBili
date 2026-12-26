@@ -46,6 +46,7 @@ class FocusDashboard extends StatefulWidget {
     this.layoutService,
     this.subscriptionService,
     this.workspace,
+    this.searchOnly = false,
   });
 
   final FocusTimerController controller;
@@ -69,6 +70,7 @@ class FocusDashboard extends StatefulWidget {
 
   /// 主框架根据安全区域内的窗口判断工作台，确保首页与侧栏同步。
   final bool? workspace;
+  final bool searchOnly;
 
   /// 创建保存目标输入和预设时长选择的页面状态。
   @override
@@ -321,7 +323,7 @@ class _FocusDashboardState extends State<FocusDashboard> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadHomeLayout());
+    if (!widget.searchOnly) unawaited(_loadHomeLayout());
     _subscriptions.addListener(_subscriptionChanged);
     unawaited(_subscriptions.initialize());
     _goalController.addListener(_handleGoalChanged);
@@ -900,7 +902,7 @@ class _FocusDashboardState extends State<FocusDashboard> {
         final FocusSession? finishedSession =
             widget.controller.lastFinishedSession;
         final bool useHomeHero = widget.onOpenProfile != null;
-        if (useHomeHero && _usesHomeWorkspace) {
+        if (useHomeHero && !widget.searchOnly && _usesHomeWorkspace) {
           if (_homeLayoutStatus == _HomeLayoutStatus.loading) {
             // 首次读取偏好时不要闪现可能已关闭的工作台和卡片。
             return const SizedBox.expand();
@@ -930,7 +932,7 @@ class _FocusDashboardState extends State<FocusDashboard> {
     FocusSession? finishedSession,
   ) {
     final heroHeight = useHomeHero ? _homeHeroHeight(context, viewport) : 0.0;
-    final hasDrawer = useHomeHero && _hasHomeDrawer;
+    final hasDrawer = useHomeHero && !widget.searchOnly && _hasHomeDrawer;
     final drawerExtent = heroHeight + _homeCardTopPadding;
     if (_homeDrawerExtent != drawerExtent ||
         _homeViewportHeight != viewport.height ||

@@ -7,7 +7,9 @@ extension _FocusDashboardHomeLayout on _FocusDashboardState {
     final bool compact =
         viewport.width >= AdaptiveLayout.tabletBreakpoint ||
         viewport.height < 648;
-    final double preferred = compact
+    final double preferred = widget.searchOnly
+        ? viewport.height
+        : compact
         ? (viewport.height - 64).clamp(280.0, 720.0).toDouble()
         : (viewport.height - 88).clamp(560.0, 760.0).toDouble();
     final ThemeData theme = Theme.of(context);
@@ -152,32 +154,71 @@ extension _FocusDashboardHomeLayout on _FocusDashboardState {
                 ),
               ),
               const SizedBox(height: 24),
-              FilledButton(
-                key: const Key('home-start-search'),
-                // 开始搜索按钮函数进入搜索页面，保持首页动作单一明确。
-                onPressed: widget.onOpenVideo,
-                style: FilledButton.styleFrom(
-                  backgroundColor: actionColor,
-                  foregroundColor: actionTextColor,
-                  minimumSize: const Size(160, 58),
-                  padding: const EdgeInsets.symmetric(horizontal: 28),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
+              if (widget.searchOnly)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Material(
+                    color: theme.colorScheme.surface.withValues(alpha: 0.94),
+                    shape: StadiumBorder(
+                      side: BorderSide(color: theme.colorScheme.outlineVariant),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('home-start-search'),
+                      onTap: widget.onOpenVideo,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 16,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.search_rounded, color: actionColor),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                '搜索视频、UP 主或 BV 号',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
+                )
+              else
+                FilledButton(
+                  key: const Key('home-start-search'),
+                  // 开始搜索按钮函数进入搜索页面，保持首页动作单一明确。
+                  onPressed: widget.onOpenVideo,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: actionColor,
+                    foregroundColor: actionTextColor,
+                    minimumSize: const Size(160, 58),
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                  ),
+                  child: const Text('开始搜索'),
                 ),
-                child: const Text('开始搜索'),
-              ),
               // 保留旧入口文字节点，但不在新首屏重复绘制第二个按钮。
               const SizedBox.shrink(child: Text('打开视频')),
               const Spacer(),
-              if (_hasHomeDrawer)
+              if (!widget.searchOnly && _hasHomeDrawer)
                 Icon(
                   Icons.keyboard_double_arrow_up_rounded,
                   key: const Key('home-scroll-hint'),
                   size: 34,
                   color: textColor,
                 ),
-              if (!_hasHomeDrawer && _homeLayoutLoaded) _drawerRecoveryButton(),
+              if (!widget.searchOnly && !_hasHomeDrawer && _homeLayoutLoaded)
+                _drawerRecoveryButton(),
             ],
           ),
         ),

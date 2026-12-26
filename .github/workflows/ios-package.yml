@@ -29,18 +29,25 @@ jobs:
         run: |
           dart tool/write_build_metadata.dart
           flutter build ios --release --no-codesign
+          extension=build/ios/iphoneos/Runner.app/PlugIns/SiriMedia.appex
+          test -x "$extension/SiriMedia"
+          test "$(plutil -extract NSExtension.NSExtensionAttributes.IntentsSupported.0 raw "$extension/Info.plist")" = INPlayMediaIntent
           mkdir -p build/ios-package/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios-package/Payload/
           cd build/ios-package
-          ditto -c -k --sequesterRsrc --keepParent Payload FocuBili-clean-search-siri-unsigned.ipa
-          rm -rf Payload
-          printf '%s\n' 'FocusBili iPhone build: clean search landing page and Siri search/play shortcuts.' 'Unsigned developer build. Sign with Sideloadly or Xcode using your own Apple ID before installing.' > INSTALL.txt
-          shasum -a 256 FocuBili-clean-search-siri-unsigned.ipa > SHA256SUMS.txt
+          ditto -c -k --sequesterRsrc --keepParent Payload FocuBili-SiriKit-unsigned.ipa
+          mv Payload/Runner.app/PlugIns/SiriMedia.appex ./SiriMedia.appex
+          plutil -remove NSSiriUsageDescription Payload/Runner.app/Info.plist
+          plutil -remove NSUserActivityTypes Payload/Runner.app/Info.plist
+          test -f Payload/Runner.app/Metadata.appintents/extract.actionsdata
+          ditto -c -k --sequesterRsrc --keepParent Payload FocuBili-Personal-unsigned.ipa
+          printf '%s\n' 'Personal: no SiriKit extension. Sign the app for your device. App Shortcuts support search and audio playback.' 'SiriKit: sign Runner with Siri enabled and sign the bundled SiriMedia extension with its own matching profile.' > INSTALL.txt
+          shasum -a 256 *.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: focubili-ios-clean-search-siri
+          name: focubili-ios-home-audio
           path: |
-            build/ios-package/FocuBili-clean-search-siri-unsigned.ipa
+            build/ios-package/*.ipa
             build/ios-package/SHA256SUMS.txt
             build/ios-package/INSTALL.txt
           if-no-files-found: error

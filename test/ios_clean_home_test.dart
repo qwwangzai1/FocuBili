@@ -82,30 +82,37 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('focubili/siri'), null);
   });
 
-  testWidgets('iOS 首页直接展示搜索框且不加载推荐首页', (tester) async {
+  testWidgets('首页保留欢迎语，搜索框直接聚焦输入且下方没有抽屉', (tester) async {
     await _pumpIosCleanShell(tester);
-
-    expect(find.byKey(const Key('search-input-field')), findsOneWidget);
-    expect(find.byKey(const Key('search-profile-button')), findsOneWidget);
-    expect(find.byKey(const Key('home-start-search')), findsNothing);
-    expect(find.byKey(const Key('home-profile-button')), findsNothing);
-    expect(find.byKey(const Key('search-back-button')), findsNothing);
+    expect(find.text('今天要学点什么？'), findsOneWidget);
+    expect(find.byKey(const Key('home-scroll-hint')), findsNothing);
+    expect(find.text('开始搜索'), findsNothing);
+    expect(find.text('启用抽屉'), findsNothing);
+    expect(find.text('继续学习'), findsNothing);
+    await tester.tap(find.byKey(const Key('home-start-search')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('search-input-field')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const Key('search-back-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home-profile-button')), findsOneWidget);
   });
 
-  testWidgets('搜索页右上角可进入我的并返回搜索', (tester) async {
+  testWidgets('首页右上角可进入我的并返回首页', (tester) async {
     await _pumpIosCleanShell(tester);
-
-    await tester.tap(find.byKey(const Key('search-profile-button')));
+    await tester.tap(find.byKey(const Key('home-profile-button')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('profile-back-button')), findsOneWidget);
-
     await tester.tap(find.byKey(const Key('profile-back-button')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('search-input-field')), findsOneWidget);
-    expect(find.byKey(const Key('search-profile-button')), findsOneWidget);
+    expect(find.byKey(const Key('home-start-search')), findsOneWidget);
   });
 
-  testWidgets('横屏工作台只保留搜索和我的两个入口', (tester) async {
+  testWidgets('横屏工作台保留首页、搜索和我的', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1067, 600);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -128,7 +135,10 @@ void main() {
 
     final Finder rail = find.byKey(const Key('workspace-navigation-rail'));
     expect(rail, findsOneWidget);
-    expect(find.descendant(of: rail, matching: find.text('首页')), findsNothing);
+    expect(
+      find.descendant(of: rail, matching: find.text('首页')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(of: rail, matching: find.text('搜索')),
       findsOneWidget,
@@ -141,7 +151,7 @@ void main() {
       find.byKey(const Key('workspace-navigation-open-about')),
       findsNothing,
     );
-    expect(find.byKey(const Key('search-profile-button')), findsOneWidget);
+    expect(find.byKey(const Key('home-profile-button')), findsOneWidget);
 
     await tester.tap(find.descendant(of: rail, matching: find.text('我的')));
     await tester.pumpAndSettle();
@@ -153,7 +163,7 @@ void main() {
     final _RecordingSearchController controller = _RecordingSearchController();
     await _pumpIosCleanShell(tester, controller: controller);
 
-    await tester.tap(find.byKey(const Key('search-profile-button')));
+    await tester.tap(find.byKey(const Key('home-profile-button')));
     await tester.pumpAndSettle();
     await _pushSiriRequest(<String, Object?>{
       'id': 'req-play',

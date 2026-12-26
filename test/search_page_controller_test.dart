@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:focubili/core/router/app_router.dart';
 import 'package:focubili/features/search/search_page.dart';
+import 'package:focubili/models/playback_queue.dart';
 import 'package:focubili/models/video_preview.dart';
 import 'package:focubili/services/bilibili_service.dart';
 
@@ -81,7 +82,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues(<String, String>{});
   });
 
-  testWidgets('外部控制器可提交搜索并直接播放第一条结果', (tester) async {
+  testWidgets('外部控制器可提交搜索并以听视频模式播放第一条结果', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final _FakeSearchService service = _FakeSearchService(
@@ -93,7 +94,8 @@ void main() {
       MaterialApp(
         onGenerateRoute: (RouteSettings settings) {
           if (settings.name == AppRoutes.player) {
-            final VideoPreview video = settings.arguments! as VideoPreview;
+            final request = settings.arguments! as ListeningLaunchRequest;
+            final VideoPreview video = request.video;
             return MaterialPageRoute<void>(
               settings: settings,
               builder: (_) => Scaffold(body: Text('player:${video.bvid}')),

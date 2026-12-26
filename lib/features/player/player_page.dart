@@ -144,6 +144,7 @@ class PlayerPage extends StatefulWidget {
     super.key,
     required this.video,
     this.playbackService,
+    this.initialAudioOnly = false,
     this.watchHistoryService,
     this.learningListService,
     this.learningContinuationScope,
@@ -174,6 +175,7 @@ class PlayerPage extends StatefulWidget {
   final VideoPreview video;
   final PlaybackQueue? playbackQueue;
   final PlaybackService? playbackService;
+  final bool initialAudioOnly;
   final WatchHistoryService? watchHistoryService;
   final LearningListService? learningListService;
 
@@ -479,7 +481,9 @@ class _PlayerPageState extends State<PlayerPage>
     _activeVideo = widget.video;
     _currentPart = _activeVideo.initialPart;
     _notePartCid = _currentPart.cid;
-    _playbackService = widget.playbackService ?? createDefaultPlaybackService();
+    _playbackService =
+        widget.playbackService ??
+        createDefaultPlaybackService(initialAudioOnly: widget.initialAudioOnly);
     _watchHistoryService = widget.watchHistoryService ?? WatchHistoryService();
     _learningListService = widget.learningListService ?? LearningListService();
     _deviceStatusService =

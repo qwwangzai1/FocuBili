@@ -3,6 +3,12 @@ import 'package:flutter/foundation.dart';
 import 'learning_list_entry.dart';
 import 'video_preview.dart';
 
+/// 只影响本次点播，不改变用户手动打开视频的偏好。
+class ListeningLaunchRequest {
+  const ListeningLaunchRequest(this.video);
+  final VideoPreview video;
+}
+
 /// 命名路由同时携带完整视频和可选来源，旧 VideoPreview 参数仍可使用。
 class PlayerLaunchRequest {
   /// 来源列表的所有权在路由打开后交给播放器。

@@ -161,6 +161,29 @@ class DelayedListeningPlayer extends ListeningPlayer {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('Siri 点播首次加载只打开独立音轨并自动播放', () async {
+    final player = ListeningPlayer();
+    final service = WindowsPlaybackService(
+      player: player,
+      sourceService: ListeningSources(),
+      initialAudioOnly: true,
+    );
+    final snapshots = <PlaybackSnapshot>[];
+    final subscription = service.states.listen(snapshots.add);
+    try {
+      await service.openVideo(VideoPreview.placeholder());
+      await Future<void>.delayed(Duration.zero);
+      expect(player.opened.single.uri, contains('/audio.m4s'));
+      expect(player.state.playing, isTrue);
+      expect(snapshots.last.audioOnly, isTrue);
+      await service.setAudioOnly(false);
+      expect(player.opened.last.uri, contains('/video.m4s'));
+    } finally {
+      await subscription.cancel();
+      await service.dispose();
+    }
+  });
+
   test('在线听视频只打开音频地址并保留进度倍速及定时暂停', () async {
     final player = ListeningPlayer();
     final sources = ListeningSources();

@@ -61,9 +61,9 @@ class _MainShellState extends State<MainShell>
   SiriShortcutRequest? _queuedSiriRequest;
 
   /// iOS 精简首页只保留搜索与“我的”两个一级页面。
-  int get _searchPageIndex => _iosCleanHome ? 0 : 1;
-  int get _profilePageIndex => _iosCleanHome ? 1 : 2;
-  int get _lastPageIndex => _iosCleanHome ? 1 : 2;
+  int get _searchPageIndex => 1;
+  int get _profilePageIndex => 2;
+  int get _lastPageIndex => 2;
 
   /// 初始化一级页面过渡控制器，并在动画完成后提交目标页面索引。
   @override
@@ -102,7 +102,7 @@ class _MainShellState extends State<MainShell>
         _currentIndex = index;
         _transitionFrom = null;
         _transitionTo = null;
-        if (!_iosCleanHome && index == 0) {
+        if (index == 0) {
           _homeRefreshGeneration += 1;
         }
       });
@@ -111,7 +111,7 @@ class _MainShellState extends State<MainShell>
     setState(() {
       _transitionFrom = _currentIndex;
       _transitionTo = index;
-      if (!_iosCleanHome && index == 0) {
+      if (index == 0) {
         _homeRefreshGeneration += 1;
       }
     });
@@ -137,6 +137,13 @@ class _MainShellState extends State<MainShell>
   /// 从首页的搜索入口直接切换到搜索页面。
   void _openSearch() {
     _selectPage(_searchPageIndex);
+    if (_iosCleanHome) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && (_transitionTo ?? _currentIndex) == _searchPageIndex) {
+          _searchController.focusInput();
+        }
+      });
+    }
   }
 
   /// 从“我的”页返回首页，并触发首页重新读取学习清单和账号头像。
@@ -207,19 +214,11 @@ class _MainShellState extends State<MainShell>
     required bool workspace,
     required bool homeWorkspace,
   }) {
-    if (_iosCleanHome) {
-      return <Widget>[
-        SearchPage(
-          controller: _searchController,
-          onProfileRequested: () => _selectPage(_profilePageIndex),
-        ),
-        ProfilePage(onBackRequested: workspace ? null : _openSearch),
-      ];
-    }
     return <Widget>[
       HomePage(
         key: _homePageKey,
-        workspace: homeWorkspace,
+        workspace: _iosCleanHome ? false : homeWorkspace,
+        searchOnly: _iosCleanHome,
         onSearchRequested: _openSearch,
         onProfileRequested: _openProfile,
         refreshGeneration: _homeRefreshGeneration,
@@ -256,12 +255,11 @@ class _MainShellState extends State<MainShell>
               child: _buildWorkspaceLogo(showAbout: showAbout),
             ),
       destinations: <NavigationRailDestination>[
-        if (!_iosCleanHome)
-          const NavigationRailDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: Text('首页'),
-          ),
+        const NavigationRailDestination(
+          icon: Icon(Icons.home_outlined),
+          selectedIcon: Icon(Icons.home_rounded),
+          label: Text('首页'),
+        ),
         const NavigationRailDestination(
           icon: Icon(Icons.search_rounded),
           selectedIcon: Icon(Icons.manage_search_rounded),
